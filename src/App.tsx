@@ -1,11 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ConnectionBanner } from "./components/ConnectionBanner";
 import { InstallHint } from "./components/InstallHint";
-import { MatchPanel } from "./components/MatchPanel";
 import { OfflineBanner } from "./components/OfflineBanner";
 import { useGameSocket } from "./hooks/useGameSocket";
 
+const MatchPanel = lazy(async () => {
+  const mod = await import("./components/MatchPanel");
+  return { default: mod.MatchPanel };
+});
+
 type Mode = "home" | "room";
+
+function prefetchMatchPanel() {
+  void import("./components/MatchPanel");
+}
 
 function statusLabel(status: string) {
   switch (status) {
@@ -59,7 +67,12 @@ export default function App() {
 
   useEffect(() => () => clearCopiedTimer(), []);
 
+  useEffect(() => {
+    if (mode === "room") prefetchMatchPanel();
+  }, [mode]);
+
   async function createRoom() {
+    prefetchMatchPanel();
     setBusy(true);
     setFormError(null);
     try {
@@ -83,6 +96,7 @@ export default function App() {
   function enterRoom() {
     const code = joinCode.trim().toUpperCase();
     if (!code) return;
+    prefetchMatchPanel();
     setFormError(null);
     const url = new URL(window.location.href);
     url.searchParams.set("room", code);
@@ -157,6 +171,8 @@ export default function App() {
               type="button"
               disabled={busy}
               onClick={() => void createRoom()}
+              onPointerEnter={prefetchMatchPanel}
+              onFocus={prefetchMatchPanel}
               className="min-h-12 rounded-xl bg-amber-400 px-4 text-base font-semibold text-slate-950 disabled:opacity-60"
             >
               {busy ? "Criando sala…" : "Criar sala"}
@@ -183,6 +199,8 @@ export default function App() {
             <button
               type="button"
               onClick={enterRoom}
+              onPointerEnter={prefetchMatchPanel}
+              onFocus={prefetchMatchPanel}
               className="min-h-12 rounded-xl border border-slate-600 px-4 text-base font-semibold"
             >
               Entrar na sala
@@ -241,13 +259,21 @@ export default function App() {
             </section>
 
             {inMatch ? (
-              <MatchPanel
-                room={room}
-                match={match}
-                selectStat={selectStat}
-                requestRematch={requestRematch}
-                onLeave={leaveRoom}
-              />
+              <Suspense
+                fallback={
+                  <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+                    <p className="text-sm text-slate-400">Carregando partida…</p>
+                  </section>
+                }
+              >
+                <MatchPanel
+                  room={room}
+                  match={match}
+                  selectStat={selectStat}
+                  requestRematch={requestRematch}
+                  onLeave={leaveRoom}
+                />
+              </Suspense>
             ) : (
               <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
                 <h2 className="text-sm font-semibold text-slate-200">Jogadores</h2>
