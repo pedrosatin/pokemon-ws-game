@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ConnectionBanner } from "./components/ConnectionBanner";
 import { InstallHint } from "./components/InstallHint";
 import { MatchPanel } from "./components/MatchPanel";
@@ -18,7 +18,7 @@ function statusLabel(status: string) {
     case "closed":
       return "Desconectado";
     default:
-      return "Pronto";
+      return "Na sala";
   }
 }
 
@@ -27,6 +27,10 @@ export default function App() {
   const [displayName, setDisplayName] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [copyHint, setCopyHint] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
   const {
     status,
     room,
@@ -53,8 +57,11 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => () => clearCopiedTimer(), []);
+
   async function createRoom() {
     setBusy(true);
+    setFormError(null);
     try {
       const res = await fetch("/api/room", { method: "POST" });
       if (!res.ok) throw new Error("Falha ao criar sala");
@@ -67,7 +74,7 @@ export default function App() {
       connect(code, displayName || "Jogador");
     } catch (err) {
       console.error(err);
-      alert("Não foi possível criar a sala. Tente de novo.");
+      setFormError("Não foi possível criar a sala. Tente de novo.");
     } finally {
       setBusy(false);
     }
@@ -76,6 +83,7 @@ export default function App() {
   function enterRoom() {
     const code = joinCode.trim().toUpperCase();
     if (!code) return;
+    setFormError(null);
     const url = new URL(window.location.href);
     url.searchParams.set("room", code);
     window.history.replaceState({}, "", url);
@@ -83,9 +91,19 @@ export default function App() {
     connect(code, displayName || "Jogador");
   }
 
+  function clearCopiedTimer() {
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = null;
+    }
+  }
+
   function leaveRoom() {
+    clearCopiedTimer();
     disconnect();
     setMode("home");
+    setCopied(false);
+    setCopyHint(null);
     const url = new URL(window.location.href);
     url.searchParams.delete("room");
     window.history.replaceState({}, "", url);
@@ -94,27 +112,27 @@ export default function App() {
   async function copyInvite() {
     const url = new URL(window.location.href);
     url.searchParams.set("room", room.code);
+    setCopyHint(null);
     try {
       await navigator.clipboard.writeText(url.toString());
-      alert("Link copiado.");
+      setCopied(true);
+      clearCopiedTimer();
+      copiedTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copiedTimerRef.current = null;
+      }, 2000);
     } catch {
-      prompt("Copie o link:", url.toString());
+      setCopyHint(url.toString());
     }
   }
 
   return (
     <div className="min-h-dvh bg-slate-950 text-slate-100">
-      <div className="mx-auto flex min-h-dvh max-w-md flex-col px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]">
+      <div className="mx-auto flex min-h-dvh max-w-md flex-col pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(1rem,env(safe-area-inset-top))]">
         <header className="mb-4">
-          <p className="text-xs font-semibold tracking-wide text-amber-400 uppercase">
-            Fan demo · Cloudflare Free
-          </p>
-          <h1 className="mt-1 text-2xl font-bold text-balance">
+          <h1 className="text-2xl font-bold text-balance">
             Super Trunfo de Stats
           </h1>
-          <p className="mt-2 text-sm text-slate-400">
-            1v1 no celular via WebSocket. Instale como PWA e jogue em tela cheia.
-          </p>
         </header>
 
         <OfflineBanner />
@@ -169,6 +187,12 @@ export default function App() {
             >
               Entrar na sala
             </button>
+
+            {formError ? (
+              <p className="text-sm text-red-300" role="alert">
+                {formError}
+              </p>
+            ) : null}
           </main>
         ) : (
           <main className="flex flex-1 flex-col gap-4">
@@ -176,7 +200,9 @@ export default function App() {
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <p className="text-xs text-slate-400">Sala</p>
-                  <p className="font-mono text-2xl tracking-[0.2em]">{room.code}</p>
+                  <p className="min-h-[2rem] min-w-[8ch] font-mono text-2xl tracking-[0.2em] tabular-nums">
+                    {room.code}
+                  </p>
                 </div>
                 <span
                   className={`rounded-full px-3 py-1 text-xs font-medium ${
@@ -194,7 +220,7 @@ export default function App() {
                   onClick={() => void copyInvite()}
                   className="min-h-11 flex-1 rounded-xl bg-slate-800 text-sm font-medium"
                 >
-                  Copiar link
+                  {copied ? "Copiado!" : "Copiar link"}
                 </button>
                 <button
                   type="button"
@@ -204,6 +230,14 @@ export default function App() {
                   Sair
                 </button>
               </div>
+              <span className="sr-only" role="status">
+                {copied ? "Link copiado" : ""}
+              </span>
+              {copyHint ? (
+                <p className="mt-2 break-all text-xs text-slate-400" role="status">
+                  Copie: {copyHint}
+                </p>
+              ) : null}
             </section>
 
             {inMatch ? (
@@ -260,11 +294,6 @@ export default function App() {
                     {room.lastError}
                   </p>
                 ) : null}
-
-                <p className="mt-4 text-sm text-slate-500">
-                  Quando os 2 estiverem prontos, o servidor distribui 5 cartas
-                  (gen 1) e começa o Super Trunfo.
-                </p>
               </section>
             )}
           </main>
@@ -275,10 +304,6 @@ export default function App() {
             Projeto fan/educacional. Sem afiliação à Nintendo, Game Freak,
             Creatures ou The Pokémon Company. Nomes e sprites via PokéAPI; stats
             resolvidos no servidor a partir de um seed local.
-          </p>
-          <p>
-            Não é um simulador oficial de batalha. É um Super Trunfo de atributos
-            para estudar WebSockets na edge.
           </p>
           <p className="text-slate-600">
             Criado por{" "}

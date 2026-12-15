@@ -3,6 +3,7 @@ import type { StatKey } from "../../shared/protocol";
 import { usePokemon, usePrefetchDeck } from "../hooks/usePokemon";
 import type { useGameSocket } from "../hooks/useGameSocket";
 import type { PokemonView } from "../lib/pokemon";
+import { STAT_LABELS } from "../lib/stat-labels";
 import { PokemonCard } from "./PokemonCard";
 import { StatButtons } from "./StatButtons";
 
@@ -21,7 +22,7 @@ type Props = {
 };
 
 function formatStat(stat: StatKey) {
-  return stat.replace("special-", "sp. ");
+  return STAT_LABELS[stat];
 }
 
 function scoreLine(room: Room) {
@@ -89,14 +90,16 @@ function MatchFinishedPanel({
         <h2 className="mt-2 text-2xl font-bold">
           {finishedTitle(room, matchWinnerId)}
         </h2>
-        <p className="mt-2 text-sm text-slate-400">{scoreLine(room)}</p>
+        <p className="mt-2 text-sm tabular-nums text-slate-400">
+          {scoreLine(room)}
+        </p>
       </div>
       <button
         type="button"
         onClick={requestRematch}
         className="min-h-12 rounded-xl bg-amber-400 text-base font-semibold text-slate-950"
       >
-        Pedir rematch
+        Pedir revanche
       </button>
       <button
         type="button"
@@ -121,7 +124,9 @@ function RoundHeader({
       <p className="text-slate-300">
         Rodada {Math.min(match.roundIndex + 1, match.roundCount)}/{match.roundCount}
       </p>
-      <p className="font-mono text-xs text-slate-400">{scoreLine(room)}</p>
+      <p className="font-mono text-xs tabular-nums text-slate-400">
+        {scoreLine(room)}
+      </p>
     </div>
   );
 }
@@ -138,7 +143,8 @@ function TurnCountdown({
     <p
       className={`text-center text-sm ${isMyTurn ? "text-amber-300" : "text-slate-400"}`}
     >
-      {isMyTurn ? "Sua vez" : "Vez do oponente"} · {secondsLeft}s
+      {isMyTurn ? "Sua vez" : "Vez do oponente"} ·{" "}
+      <span className="tabular-nums">{secondsLeft}s</span>
     </p>
   );
 }
@@ -167,7 +173,7 @@ function RoundResultReveal({
         <PokemonCard pokemon={myPokemon} label={`Você (${myResult?.value})`} />
         <PokemonCard
           pokemon={revealedOpp}
-          label={`Rival (${oppResult?.value})`}
+          label={`Oponente (${oppResult?.value})`}
         />
       </div>
     </div>
@@ -190,7 +196,7 @@ function OpponentSlot({
   oppResult: SideResult | null;
 }) {
   if (!result) {
-    return <PokemonCard hidden label="Carta rival" />;
+    return <PokemonCard hidden label="Carta do oponente" />;
   }
   return (
     <RoundResultReveal

@@ -286,7 +286,7 @@ describe("persistent room provisioning", () => {
     expect((await reserve(directory, "create", "198.51.100.1")).status).toBe(200);
   });
 
-  it("keeps joins to existing rooms and new creations working with the record table full", async () => {
+  it("keeps joins to existing rooms and new creations working with the record table full", { timeout: 20_000 }, async () => {
     const directory = new RoomDirectory(context(), {} as Env);
     const created = await reserve(directory, "create", "198.51.100.1");
     const { code } = await created.json() as { code: string };

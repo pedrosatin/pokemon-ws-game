@@ -25,6 +25,8 @@ export function PokemonCard({ pokemon, loading, hidden, label }: Props) {
             <img
               src={pokemon.sprite}
               alt={pokemon.name}
+              width={128}
+              height={128}
               className="h-32 w-32 object-contain"
               decoding="async"
             />

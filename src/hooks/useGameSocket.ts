@@ -170,7 +170,7 @@ export function useGameSocket() {
         }
         setRoom((prev) => ({
           ...prev,
-          lastError: `${msg.payload.code}: ${msg.payload.message}`,
+          lastError: msg.payload.message,
         }));
         break;
       default:
