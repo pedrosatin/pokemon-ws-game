@@ -1,18 +1,22 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { ChunkLoadBoundary } from "./components/ChunkLoadBoundary";
 import { ConnectionBanner } from "./components/ConnectionBanner";
 import { InstallHint } from "./components/InstallHint";
 import { OfflineBanner } from "./components/OfflineBanner";
 import { useGameSocket } from "./hooks/useGameSocket";
 
-const MatchPanel = lazy(async () => {
-  const mod = await import("./components/MatchPanel");
-  return { default: mod.MatchPanel };
-});
+function loadMatchPanel() {
+  return import("./components/MatchPanel").then((mod) => ({
+    default: mod.MatchPanel,
+  }));
+}
+
+const MatchPanel = lazy(loadMatchPanel);
 
 type Mode = "home" | "room";
 
 function prefetchMatchPanel() {
-  void import("./components/MatchPanel");
+  void loadMatchPanel().catch(() => {});
 }
 
 function statusLabel(status: string) {
@@ -259,21 +263,27 @@ export default function App() {
             </section>
 
             {inMatch ? (
-              <Suspense
-                fallback={
-                  <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
-                    <p className="text-sm text-slate-400">Carregando partida…</p>
-                  </section>
-                }
-              >
-                <MatchPanel
-                  room={room}
-                  match={match}
-                  selectStat={selectStat}
-                  requestRematch={requestRematch}
-                  onLeave={leaveRoom}
-                />
-              </Suspense>
+              <ChunkLoadBoundary>
+                <Suspense
+                  fallback={
+                    <section
+                      className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4"
+                      role="status"
+                      aria-live="polite"
+                    >
+                      <p className="text-sm text-slate-400">Carregando partida…</p>
+                    </section>
+                  }
+                >
+                  <MatchPanel
+                    room={room}
+                    match={match}
+                    selectStat={selectStat}
+                    requestRematch={requestRematch}
+                    onLeave={leaveRoom}
+                  />
+                </Suspense>
+              </ChunkLoadBoundary>
             ) : (
               <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
                 <h2 className="text-sm font-semibold text-slate-200">Jogadores</h2>
