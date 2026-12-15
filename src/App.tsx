@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ConnectionBanner } from "./components/ConnectionBanner";
 import { InstallHint } from "./components/InstallHint";
 import { MatchPanel } from "./components/MatchPanel";
@@ -30,6 +30,7 @@ export default function App() {
   const [copied, setCopied] = useState(false);
   const [copyHint, setCopyHint] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
   const {
     status,
     room,
@@ -55,6 +56,8 @@ export default function App() {
       setJoinCode(roomParam.toUpperCase());
     }
   }, []);
+
+  useEffect(() => () => clearCopiedTimer(), []);
 
   async function createRoom() {
     setBusy(true);
@@ -88,7 +91,15 @@ export default function App() {
     connect(code, displayName || "Jogador");
   }
 
+  function clearCopiedTimer() {
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = null;
+    }
+  }
+
   function leaveRoom() {
+    clearCopiedTimer();
     disconnect();
     setMode("home");
     setCopied(false);
@@ -105,7 +116,11 @@ export default function App() {
     try {
       await navigator.clipboard.writeText(url.toString());
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      clearCopiedTimer();
+      copiedTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copiedTimerRef.current = null;
+      }, 2000);
     } catch {
       setCopyHint(url.toString());
     }
@@ -204,7 +219,6 @@ export default function App() {
                   type="button"
                   onClick={() => void copyInvite()}
                   className="min-h-11 flex-1 rounded-xl bg-slate-800 text-sm font-medium"
-                  aria-live="polite"
                 >
                   {copied ? "Copiado!" : "Copiar link"}
                 </button>
@@ -216,6 +230,9 @@ export default function App() {
                   Sair
                 </button>
               </div>
+              <span className="sr-only" role="status">
+                {copied ? "Link copiado" : ""}
+              </span>
               {copyHint ? (
                 <p className="mt-2 break-all text-xs text-slate-400" role="status">
                   Copie: {copyHint}
