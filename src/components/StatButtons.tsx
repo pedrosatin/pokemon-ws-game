@@ -1,13 +1,5 @@
 import { STAT_KEYS, type StatKey } from "../../shared/protocol";
-
-const LABELS: Record<StatKey, string> = {
-  hp: "HP",
-  attack: "Ataque",
-  defense: "Defesa",
-  "special-attack": "Sp. Atk",
-  "special-defense": "Sp. Def",
-  speed: "Speed",
-};
+import { STAT_LABELS } from "../lib/stat-labels";
 
 type Props = {
   stats: Record<StatKey, number> | undefined;
@@ -26,8 +18,10 @@ export function StatButtons({ stats, disabled, onSelect }: Props) {
           onClick={() => onSelect(key)}
           className="flex min-h-12 items-center justify-between rounded-xl border border-slate-700 bg-slate-900 px-3 text-left text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40"
         >
-          <span>{LABELS[key]}</span>
-          <span className="font-mono text-amber-300">{stats?.[key] ?? "—"}</span>
+          <span>{STAT_LABELS[key]}</span>
+          <span className="font-mono tabular-nums text-amber-300">
+            {stats?.[key] ?? "—"}
+          </span>
         </button>
       ))}
     </div>

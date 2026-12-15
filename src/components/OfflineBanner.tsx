@@ -21,7 +21,7 @@ export function OfflineBanner() {
       role="alert"
       className="mb-3 rounded-xl border border-red-500/40 bg-red-950/50 px-3 py-2 text-center text-sm text-red-100"
     >
-      Sem rede. O lobby pode abrir offline, mas a partida precisa de WebSocket.
+      Sem rede. A partida precisa de conexão.
     </div>
   );
 }
