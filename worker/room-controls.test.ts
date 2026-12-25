@@ -886,3 +886,68 @@ describe("ticket 01: room reset after finished match with disconnected players",
     expect((await roomState(room)).phase).toBe("playing");
   });
 });
+
+describe("ticket 02: isolated connect quotas for valid rooms vs nonexistent codes", () => {
+  it("allows returning to a valid room after 20 nonexistent-room attempts from the same address", async () => {
+    const directory = new RoomDirectory(context(), {} as Env);
+    const created = await reserve(directory, "create", "198.51.100.20");
+    const { code } = await created.json() as { code: string };
+
+    expect((await reserve(directory, "connect", "203.0.113.50", code)).status).toBe(200);
+
+    for (let i = 0; i < 20; i++) {
+      expect((await reserve(directory, "connect", "203.0.113.50", "UNKNOWN1")).status).toBe(404);
+    }
+    expect((await reserve(directory, "connect", "203.0.113.50", code)).status).toBe(200);
+
+    for (let i = 0; i < 20; i++) {
+      expect((await reserve(directory, "connect", "198.51.100.20", "UNKNOWN1")).status).toBe(404);
+    }
+    expect((await reserve(directory, "connect", "198.51.100.20", code)).status).toBe(200);
+  });
+
+  it("refuses nonexistent codes and unseen rooms after the miss limit", async () => {
+    const directory = new RoomDirectory(context(), {} as Env);
+    const created = await reserve(directory, "create", "198.51.100.21");
+    const { code } = await created.json() as { code: string };
+
+    for (let i = 0; i < 20; i++) {
+      expect((await reserve(directory, "connect", "203.0.113.51", "UNKNOWN1")).status).toBe(404);
+    }
+    expect((await reserve(directory, "connect", "203.0.113.51", "UNKNOWN2")).status).toBe(429);
+    expect((await reserve(directory, "connect", "203.0.113.51", code)).status).toBe(429);
+  });
+
+  it("refuses repeated attempts to the same valid room after the per-room limit", async () => {
+    const directory = new RoomDirectory(context(), {} as Env);
+    const created = await reserve(directory, "create", "198.51.100.22");
+    const { code } = await created.json() as { code: string };
+
+    for (let i = 0; i < 20; i++) {
+      expect((await reserve(directory, "connect", "203.0.113.52", code)).status).toBe(200);
+    }
+    expect((await reserve(directory, "connect", "203.0.113.52", code)).status).toBe(429);
+  });
+
+  it("never writes storage or reschedules alarm on 404 or 429 refusals", async () => {
+    const ctx = context();
+    const directory = new RoomDirectory(ctx, {} as Env);
+    const created = await reserve(directory, "create", "198.51.100.23");
+    const { code } = await created.json() as { code: string };
+    for (let i = 0; i < 20; i++) {
+      expect((await reserve(directory, "connect", "203.0.113.53", code)).status).toBe(200);
+    }
+    ctx.storage.put.mockClear();
+    ctx.storage.setAlarm.mockClear();
+
+    for (let i = 0; i < 20; i++) {
+      expect((await reserve(directory, "connect", "203.0.113.54", "UNKNOWN1")).status).toBe(404);
+    }
+    for (let i = 0; i < 10; i++) {
+      expect((await reserve(directory, "connect", "203.0.113.54", "UNKNOWN1")).status).toBe(429);
+    }
+    expect((await reserve(directory, "connect", "203.0.113.53", code)).status).toBe(429);
+    expect(ctx.storage.put).not.toHaveBeenCalled();
+    expect(ctx.storage.setAlarm).not.toHaveBeenCalled();
+  });
+});
