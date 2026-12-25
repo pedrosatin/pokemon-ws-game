@@ -674,9 +674,9 @@ describe("game room sessions", () => {
     vi.advanceTimersByTime(RECONNECT_GRACE_MS);
     await room.alarm();
 
-    // Since both players are disconnected, winner should be null (draw/abandoned)
     const finalState = await roomState(room);
-    expect(finalState.phase).toBe("finished");
+    expect(finalState.phase).toBe("lobby");
+    expect(finalState.players).toEqual([]);
     expect(finalState.pendingForfeit).toBeNull();
   });
 
@@ -721,5 +721,168 @@ describe("game room sessions", () => {
 
     const finalState = await roomState(room);
     expect(finalState.players).toHaveLength(2);
+  });
+});
+
+const rematch = () => JSON.stringify(makeEnvelope("REMATCH", CODE, {}));
+const selectStat = (roundId: string, stat: "hp" = "hp") =>
+  JSON.stringify(makeEnvelope("SELECT_STAT", CODE, { roundId, stat }));
+
+function lastRoundStart(ws: FakeSocket) {
+  const calls = ws.send.mock.calls
+    .map(([raw]) => JSON.parse(raw as string) as { type: string; payload: { roundId?: string; turnPlayerId?: string } })
+    .filter((m) => m.type === "ROUND_START");
+  return calls.at(-1)?.payload ?? null;
+}
+
+async function playFullMatch(room: GameRoom, a: FakeSocket, b: FakeSocket) {
+  const aId = (sessions(room).get(a) as { playerId: string }).playerId;
+  for (let i = 0; i < 5; i++) {
+    const round = lastRoundStart(a);
+    expect(round?.roundId).toBeTruthy();
+    const chooser = round!.turnPlayerId === aId ? a : b;
+    await message(room, chooser, selectStat(round!.roundId!));
+    if (i < 4) {
+      vi.advanceTimersByTime(3_000);
+      await room.alarm();
+    }
+  }
+}
+
+describe("ticket 01: room reset after finished match with disconnected players", () => {
+  it("lets two new players start a match after one abandons and the other leaves", async () => {
+    vi.useFakeTimers();
+    const server = stubUpgrade();
+    const { env } = claimingEnv();
+    const { room } = await openRoom(env);
+    const ana = crypto.randomUUID();
+    const bruno = crypto.randomUUID();
+
+    await upgrade(room);
+    const a1 = server.at(-1)!;
+    await message(room, a1, join(ana, "Ana"));
+    await upgrade(room);
+    const b1 = server.at(-1)!;
+    await message(room, b1, join(bruno, "Bruno"));
+    await message(room, a1, ready());
+    await message(room, b1, ready());
+
+    await room.webSocketClose(a1 as unknown as WebSocket, 1006, "");
+    vi.advanceTimersByTime(RECONNECT_GRACE_MS);
+    await room.alarm();
+    expect((await roomState(room)).phase).toBe("finished");
+
+    await message(room, b1, leave());
+    expect(await roomState(room)).toMatchObject({ phase: "lobby", players: [] });
+
+    await upgrade(room);
+    const c1 = server.at(-1)!;
+    await message(room, c1, join(crypto.randomUUID(), "Carol"));
+    await upgrade(room);
+    const d1 = server.at(-1)!;
+    await message(room, d1, join(crypto.randomUUID(), "Davi"));
+    expect(sentErrors(d1)).not.toContain("ROOM_FULL");
+
+    await message(room, c1, ready());
+    await message(room, d1, ready());
+    expect((await roomState(room)).phase).toBe("playing");
+  });
+
+  it("lets two new players play when one drops on the last round, match ends by score, and the other leaves", async () => {
+    vi.useFakeTimers();
+    const server = stubUpgrade();
+    const { env } = claimingEnv();
+    const { room } = await openRoom(env);
+
+    await upgrade(room);
+    const a1 = server.at(-1)!;
+    await message(room, a1, join(crypto.randomUUID(), "Ana"));
+    await upgrade(room);
+    const b1 = server.at(-1)!;
+    await message(room, b1, join(crypto.randomUUID(), "Bruno"));
+    await message(room, a1, ready());
+    await message(room, b1, ready());
+
+    const aId = (sessions(room).get(a1) as { playerId: string }).playerId;
+    for (let i = 0; i < 4; i++) {
+      const round = lastRoundStart(a1)!;
+      await message(room, round.turnPlayerId === aId ? a1 : b1, selectStat(round.roundId!));
+      vi.advanceTimersByTime(3_000);
+      await room.alarm();
+    }
+
+    await room.webSocketClose(a1 as unknown as WebSocket, 1006, "");
+    vi.advanceTimersByTime(16_000);
+    await room.alarm();
+    expect((await roomState(room)).phase).toBe("finished");
+
+    await message(room, b1, leave());
+    expect(await roomState(room)).toMatchObject({ phase: "lobby", players: [] });
+
+    await upgrade(room);
+    const c1 = server.at(-1)!;
+    await message(room, c1, join(crypto.randomUUID(), "Carol"));
+    await upgrade(room);
+    const d1 = server.at(-1)!;
+    await message(room, d1, join(crypto.randomUUID(), "Davi"));
+    await message(room, c1, ready());
+    await message(room, d1, ready());
+    expect((await roomState(room)).phase).toBe("playing");
+  });
+
+  it("returns the room to an empty lobby when both players disconnect and the match ends", async () => {
+    vi.useFakeTimers();
+    const server = stubUpgrade();
+    const { env } = claimingEnv();
+    const { room } = await openRoom(env);
+
+    await upgrade(room);
+    const a1 = server.at(-1)!;
+    await message(room, a1, join(crypto.randomUUID(), "Ana"));
+    await upgrade(room);
+    const b1 = server.at(-1)!;
+    await message(room, b1, join(crypto.randomUUID(), "Bruno"));
+    await message(room, a1, ready());
+    await message(room, b1, ready());
+
+    await room.webSocketClose(a1 as unknown as WebSocket, 1006, "");
+    await room.webSocketClose(b1 as unknown as WebSocket, 1006, "");
+    vi.advanceTimersByTime(RECONNECT_GRACE_MS);
+    await room.alarm();
+
+    expect(await roomState(room)).toMatchObject({ phase: "lobby", players: [], pendingForfeit: null });
+
+    await upgrade(room);
+    const c1 = server.at(-1)!;
+    await message(room, c1, join(crypto.randomUUID(), "Carol"));
+    await upgrade(room);
+    const d1 = server.at(-1)!;
+    await message(room, d1, join(crypto.randomUUID(), "Davi"));
+    await message(room, c1, ready());
+    await message(room, d1, ready());
+    expect((await roomState(room)).phase).toBe("playing");
+  });
+
+  it("keeps rematch working for connected players at match end", async () => {
+    vi.useFakeTimers();
+    const server = stubUpgrade();
+    const { env } = claimingEnv();
+    const { room } = await openRoom(env);
+
+    await upgrade(room);
+    const a1 = server.at(-1)!;
+    await message(room, a1, join(crypto.randomUUID(), "Ana"));
+    await upgrade(room);
+    const b1 = server.at(-1)!;
+    await message(room, b1, join(crypto.randomUUID(), "Bruno"));
+    await message(room, a1, ready());
+    await message(room, b1, ready());
+
+    await playFullMatch(room, a1, b1);
+    expect((await roomState(room)).phase).toBe("finished");
+
+    await message(room, a1, rematch());
+    await message(room, b1, rematch());
+    expect((await roomState(room)).phase).toBe("playing");
   });
 });

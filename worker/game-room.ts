@@ -617,6 +617,12 @@ export class GameRoom extends DurableObject<Env> {
     if (this.phase === "finished") {
       this.players.delete(session.playerId);
       delete this.scores[session.playerId];
+      for (const playerId of [...this.players.keys()]) {
+        if (!this.isPlayerConnected(playerId)) {
+          this.players.delete(playerId);
+          delete this.scores[playerId];
+        }
+      }
       if (this.players.size === 0) {
         this.scores = {};
       }
@@ -678,6 +684,9 @@ export class GameRoom extends DurableObject<Env> {
         scores: this.scores,
       }),
     );
+    if (!this.hasConnectedPlayer()) {
+      this.resetToEmptyLobby();
+    }
     await this.persist();
     this.broadcastRoomState();
     await this.scheduleAlarm();
@@ -876,6 +885,9 @@ export class GameRoom extends DurableObject<Env> {
         this.nextSeq(),
       ),
     );
+    if (!this.hasConnectedPlayer()) {
+      this.resetToEmptyLobby();
+    }
     await this.persist();
     this.broadcastRoomState();
     await this.scheduleAlarm();
@@ -974,6 +986,17 @@ export class GameRoom extends DurableObject<Env> {
     return [...this.sessions.values()].some(
       (s) => s.playerId === playerId && s.clientId !== "pending",
     );
+  }
+
+  private hasConnectedPlayer(): boolean {
+    return [...this.players.keys()].some((id) => this.isPlayerConnected(id));
+  }
+
+  private resetToEmptyLobby() {
+    this.players.clear();
+    this.scores = {};
+    this.phase = "lobby";
+    this.match = null;
   }
 
   private requireSession(ws: WebSocket): SessionAttachment | null {
