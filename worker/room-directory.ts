@@ -16,6 +16,7 @@ export const CREATE_PER_HOUR = 250;
 export const MAX_ACTIVE_ROOMS = CREATE_PER_HOUR * (ROOM_TTL_MS / 3_600_000);
 /** Registros de cota guardados ao mesmo tempo. */
 export const MAX_WINDOWS = 2000;
+export const MAX_KNOWN_ADDRESSES_PER_ROOM = 8;
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -23,6 +24,7 @@ const HOUR_MS = 3_600_000;
 type Window = { count: number; until: number };
 type State = {
   rooms: Record<string, number>;
+  known?: Record<string, string[]>;
   windows: Record<string, Window>;
   global?: Window;
 };
@@ -103,15 +105,42 @@ export class RoomDirectory extends DurableObject<Env> {
       } while (state.rooms[room]);
       const expiresAt = now + UNCLAIMED_ROOM_TTL_MS;
       state.rooms[room] = expiresAt;
+      state.known ??= {};
+      state.known[room] = [addressKey(ip)];
       await this.save(now);
       return Response.json({ code: room, expiresAt });
     }
 
+    const address = addressKey(ip);
     const code = body?.code;
-    if (!reserve(state, now, [{ key: `connect:${addressKey(ip)}`, max: CONNECT_PER_ADDRESS, ttl: MINUTE_MS }])) {
+    const missKey = `connect-miss:${address}`;
+
+    if (!code || !state.rooms[code]) {
+      if (!reserve(state, now, [{ key: missKey, max: CONNECT_PER_ADDRESS, ttl: MINUTE_MS }])) {
+        return tooMany();
+      }
+      return new Response(null, { status: 404 });
+    }
+
+    const knownAddresses = state.known?.[code];
+    const isKnown = knownAddresses?.includes(address) ?? false;
+    if (!isKnown && (state.windows[missKey]?.count ?? 0) >= CONNECT_PER_ADDRESS) {
       return tooMany();
     }
-    if (!code || !state.rooms[code]) return new Response(null, { status: 404 });
+
+    if (!reserve(state, now, [{ key: `connect:${address}:${code}`, max: CONNECT_PER_ADDRESS, ttl: MINUTE_MS }])) {
+      return tooMany();
+    }
+
+    if (!isKnown) {
+      state.known ??= {};
+      const list = state.known[code] ?? [];
+      if (list.length < MAX_KNOWN_ADDRESSES_PER_ROOM) {
+        list.push(address);
+        state.known[code] = list;
+      }
+    }
+
     await this.save(now);
     return Response.json({ code, expiresAt: state.rooms[code] });
   }
@@ -168,7 +197,15 @@ function tooMany() {
 
 function prune(state: State, now: number) {
   for (const [key, until] of Object.entries(state.rooms)) {
-    if (until <= now) delete state.rooms[key];
+    if (until <= now) {
+      delete state.rooms[key];
+      delete state.known?.[key];
+    }
+  }
+  if (state.known) {
+    for (const key of Object.keys(state.known)) {
+      if (!(key in state.rooms)) delete state.known[key];
+    }
   }
   for (const [key, window] of Object.entries(state.windows)) {
     if (window.until <= now) delete state.windows[key];
