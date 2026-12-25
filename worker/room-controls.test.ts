@@ -951,3 +951,218 @@ describe("ticket 02: isolated connect quotas for valid rooms vs nonexistent code
     expect(ctx.storage.setAlarm).not.toHaveBeenCalled();
   });
 });
+
+function lastRoomStateMsg(ws: FakeSocket) {
+  const calls = ws.send.mock.calls
+    .map(([raw]) => JSON.parse(raw as string) as { type: string; payload: { phase: string; players: Array<{ displayName: string; ready: boolean }> } })
+    .filter((m) => m.type === "ROOM_STATE");
+  return calls.at(-1)?.payload ?? null;
+}
+
+describe("ticket 03: per-room write budget and no-op persistence avoidance", () => {
+  it("caps storage writes for 60 consecutive renames while keeping both players updated", async () => {
+    vi.useFakeTimers();
+    const server = stubUpgrade();
+    const { env } = claimingEnv();
+    const { ctx, room } = await openRoom(env);
+    const ana = crypto.randomUUID();
+    const bruno = crypto.randomUUID();
+
+    await upgrade(room);
+    const a1 = server.at(-1)!;
+    await message(room, a1, join(ana, "Ana"));
+    await upgrade(room);
+    const b1 = server.at(-1)!;
+    await message(room, b1, join(bruno, "Bruno"));
+    await message(room, a1, ready());
+    await message(room, b1, ready());
+
+    ctx.storage.put.mockClear();
+    ctx.storage.setAlarm.mockClear();
+
+    for (let i = 0; i < 60; i++) {
+      if (i > 0 && i % 20 === 0) vi.advanceTimersByTime(10_001);
+      await message(room, a1, join(ana, `Ana${i}`));
+    }
+
+    expect(ctx.storage.put.mock.calls.length).toBeLessThanOrEqual(20);
+    expect(ctx.storage.setAlarm).not.toHaveBeenCalled();
+    expect(a1.close).not.toHaveBeenCalled();
+    expect((await roomState(room)).phase).toBe("playing");
+    expect(lastRoomStateMsg(a1)?.players.map((p) => p.displayName)).toContain("Ana59");
+    expect(lastRoomStateMsg(b1)?.players.map((p) => p.displayName)).toContain("Ana59");
+  });
+
+  it("caps storage writes for 60 consecutive READY toggles and still lets new players start a match", async () => {
+    vi.useFakeTimers();
+    const server = stubUpgrade();
+    const { env } = claimingEnv();
+    const { ctx, room } = await openRoom(env);
+
+    await upgrade(room);
+    const a1 = server.at(-1)!;
+    await message(room, a1, join(crypto.randomUUID(), "Ana"));
+
+    ctx.storage.put.mockClear();
+    ctx.storage.setAlarm.mockClear();
+
+    for (let i = 0; i < 60; i++) {
+      if (i > 0 && i % 20 === 0) vi.advanceTimersByTime(10_001);
+      await message(room, a1, ready(i % 2 === 0));
+    }
+
+    expect(ctx.storage.put.mock.calls.length).toBeLessThanOrEqual(20);
+    expect(ctx.storage.setAlarm).not.toHaveBeenCalled();
+    expect(a1.close).not.toHaveBeenCalled();
+
+    await message(room, a1, leave());
+
+    await upgrade(room);
+    const b1 = server.at(-1)!;
+    await message(room, b1, join(crypto.randomUUID(), "Bruno"));
+    await upgrade(room);
+    const c1 = server.at(-1)!;
+    await message(room, c1, join(crypto.randomUUID(), "Carol"));
+    await message(room, b1, ready(true));
+    await message(room, c1, ready(true));
+    expect((await roomState(room)).phase).toBe("playing");
+  });
+
+  it("lets the same players start a match after 60 READY toggles", async () => {
+    vi.useFakeTimers();
+    const server = stubUpgrade();
+    const { env } = claimingEnv();
+    const { ctx, room } = await openRoom(env);
+
+    await upgrade(room);
+    const a1 = server.at(-1)!;
+    await message(room, a1, join(crypto.randomUUID(), "Ana"));
+    await upgrade(room);
+    const b1 = server.at(-1)!;
+    await message(room, b1, join(crypto.randomUUID(), "Bruno"));
+
+    ctx.storage.put.mockClear();
+    for (let i = 0; i < 60; i++) {
+      if (i > 0 && i % 20 === 0) vi.advanceTimersByTime(10_001);
+      await message(room, a1, ready(i % 2 === 0));
+    }
+    expect(ctx.storage.put.mock.calls.length).toBeLessThanOrEqual(20);
+
+    await message(room, a1, ready(true));
+    await message(room, b1, ready(true));
+    expect((await roomState(room)).phase).toBe("playing");
+  });
+
+  it("keeps state coherent and allows starting a match when recreated from storage after the cap", async () => {
+    vi.useFakeTimers();
+    const server = stubUpgrade();
+    const { env } = claimingEnv();
+    const { ctx, room } = await openRoom(env);
+
+    await upgrade(room);
+    const a1 = server.at(-1)!;
+    await message(room, a1, join(crypto.randomUUID(), "Ana"));
+    await upgrade(room);
+    const b1 = server.at(-1)!;
+    await message(room, b1, join(crypto.randomUUID(), "Bruno"));
+
+    for (let i = 0; i < 60; i++) {
+      if (i > 0 && i % 20 === 0) vi.advanceTimersByTime(10_001);
+      await message(room, a1, ready(i % 2 === 0));
+    }
+
+    const restored = new GameRoom(ctx, env);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const sync = JSON.stringify(makeEnvelope("REQUEST_SYNC", CODE, { lastSeq: 0 }));
+    await message(restored, a1, sync);
+    await message(restored, b1, sync);
+    expect(lastRoomStateMsg(a1)?.players).toEqual(lastRoomStateMsg(b1)?.players);
+
+    await message(restored, a1, ready(true));
+    await message(restored, b1, ready(true));
+    expect((await roomState(restored)).phase).toBe("playing");
+  });
+
+  it("does not persist repeated REMATCH votes", async () => {
+    vi.useFakeTimers();
+    const server = stubUpgrade();
+    const { env } = claimingEnv();
+    const { ctx, room } = await openRoom(env);
+
+    await upgrade(room);
+    const a1 = server.at(-1)!;
+    await message(room, a1, join(crypto.randomUUID(), "Ana"));
+    await upgrade(room);
+    const b1 = server.at(-1)!;
+    await message(room, b1, join(crypto.randomUUID(), "Bruno"));
+    await message(room, a1, ready());
+    await message(room, b1, ready());
+    await playFullMatch(room, a1, b1);
+
+    ctx.storage.put.mockClear();
+    await message(room, a1, rematch());
+    for (let i = 0; i < 5; i++) {
+      await message(room, a1, rematch());
+    }
+    expect(ctx.storage.put).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not reschedule the alarm when the timestamp is unchanged", async () => {
+    const server = stubUpgrade();
+    const { env } = claimingEnv();
+    const { ctx, room } = await openRoom(env);
+    const ana = crypto.randomUUID();
+
+    await upgrade(room);
+    const a1 = server.at(-1)!;
+    await message(room, a1, join(ana, "Ana"));
+
+    ctx.storage.setAlarm.mockClear();
+    await message(room, a1, join(ana, "Ana2"));
+    expect(ctx.storage.setAlarm).not.toHaveBeenCalled();
+  });
+
+  it("completes multiple consecutive matches and rematches with renames between them", async () => {
+    vi.useFakeTimers();
+    const server = stubUpgrade();
+    const { env } = claimingEnv();
+    const { room } = await openRoom(env);
+    const ana = crypto.randomUUID();
+    const bruno = crypto.randomUUID();
+
+    await upgrade(room);
+    const a1 = server.at(-1)!;
+    await message(room, a1, join(ana, "Ana"));
+    await message(room, a1, join(ana, "Ana Silva"));
+    await upgrade(room);
+    const b1 = server.at(-1)!;
+    await message(room, b1, join(bruno, "Bruno"));
+    await message(room, b1, join(bruno, "Bruno Lima"));
+
+    await message(room, a1, ready());
+    await message(room, b1, ready());
+    await playFullMatch(room, a1, b1);
+    expect((await roomState(room)).phase).toBe("finished");
+
+    await message(room, a1, join(ana, "Ana R2"));
+    await message(room, a1, rematch());
+    await message(room, b1, rematch());
+    expect((await roomState(room)).phase).toBe("playing");
+    await playFullMatch(room, a1, b1);
+    expect((await roomState(room)).phase).toBe("finished");
+
+    await message(room, b1, leave());
+    await upgrade(room);
+    const c1 = server.at(-1)!;
+    const carol = crypto.randomUUID();
+    await message(room, c1, join(carol, "Carol"));
+    await message(room, c1, join(carol, "Carol M3"));
+    await message(room, a1, ready());
+    await message(room, c1, ready());
+    expect((await roomState(room)).phase).toBe("playing");
+    await playFullMatch(room, a1, c1);
+    expect((await roomState(room)).phase).toBe("finished");
+  });
+});

@@ -74,6 +74,7 @@ export const JOIN_TIMEOUT_MS = 10_000;
 export const CLAIM_RETRY_MS = 30_000;
 /** Tentativas de claim por instância do objeto. */
 export const MAX_CLAIM_ATTEMPTS = 10;
+export const MAX_ROOM_EDIT_WRITES = 20;
 
 /**
  * Sala autoritativa: lobby + Super Trunfo + reconnect com grace 60s.
@@ -94,6 +95,7 @@ export class GameRoom extends DurableObject<Env> {
   private claimed = false;
   private claimAttempts = 0;
   private claimRetryAt: number | null = null;
+  private editWrites = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -110,6 +112,7 @@ export class GameRoom extends DurableObject<Env> {
         pendingForfeit: PendingForfeit | null;
         nextRoundAt: number | null;
         claimed?: boolean;
+        editWrites?: number;
       }>("room");
       if (stored) {
         this.code = stored.code;
@@ -123,6 +126,7 @@ export class GameRoom extends DurableObject<Env> {
         this.nextRoundAt = stored.nextRoundAt ?? null;
         // Salas gravadas antes da validade curta já nasceram com 2 h.
         this.claimed = stored.claimed ?? true;
+        this.editWrites = stored.editWrites ?? 0;
         await this.scheduleAlarm();
       }
     });
@@ -302,6 +306,7 @@ export class GameRoom extends DurableObject<Env> {
       this.scores = {};
       this.pendingForfeit = null;
       this.nextRoundAt = null;
+      this.editWrites = 0;
       await this.ctx.storage.deleteAll();
       await this.ctx.storage.deleteAlarm();
       return;
@@ -378,6 +383,7 @@ export class GameRoom extends DurableObject<Env> {
 
     const isReconnect = Boolean(player);
     let changed = !isReconnect;
+    let renamed = false;
 
     if (!player) {
       player = {
@@ -395,7 +401,7 @@ export class GameRoom extends DurableObject<Env> {
       );
     } else if (player.displayName !== name) {
       player.displayName = name;
-      changed = true;
+      renamed = true;
     }
 
     const attachment: SessionAttachment = {
@@ -436,6 +442,11 @@ export class GameRoom extends DurableObject<Env> {
       track("ws_connected", { roomId: this.code, isReconnect: true });
     }
 
+    if (!changed && renamed && this.editWrites < MAX_ROOM_EDIT_WRITES) {
+      this.editWrites += 1;
+      changed = true;
+    }
+
     // JOIN repetido sem mudança de estado não grava no storage.
     if (changed) {
       await this.persist();
@@ -445,7 +456,7 @@ export class GameRoom extends DurableObject<Env> {
     }
     await this.resyncPlayer(ws);
     // O jogador que já estava na sala também recebe a lista atualizada.
-    if (!isReconnect) this.broadcastRoomState(ws);
+    if (!isReconnect || renamed) this.broadcastRoomState(ws);
   }
 
   /**
@@ -488,20 +499,31 @@ export class GameRoom extends DurableObject<Env> {
       this.send(ws, this.error("NOT_JOINED", "Jogador não encontrado."));
       return;
     }
-    if (player.ready === ready) return;
+    if (player.ready === ready) {
+      this.sendRoomState(ws);
+      return;
+    }
     player.ready = ready;
     this.players.set(player.playerId, player);
-    await this.claim();
-    await this.persist();
-    if (this.claimRetryAt) await this.scheduleAlarm();
-    this.broadcastRoomState();
+    const claimed = await this.claim();
 
     if (
       this.players.size === 2 &&
       [...this.players.values()].every((p) => p.ready)
     ) {
+      this.broadcastRoomState();
       await this.startMatch();
+      return;
     }
+
+    if (claimed) {
+      await this.persist();
+    } else if (this.editWrites < MAX_ROOM_EDIT_WRITES) {
+      this.editWrites += 1;
+      await this.persist();
+    }
+    if (this.claimRetryAt) await this.scheduleAlarm();
+    this.broadcastRoomState();
   }
 
   private async handleSelectStat(ws: WebSocket, roundId: string, stat: StatKey) {
@@ -553,15 +575,16 @@ export class GameRoom extends DurableObject<Env> {
         rematchVotes: [],
       };
     }
-    if (!this.match.rematchVotes.includes(session.playerId)) {
-      this.match.rematchVotes.push(session.playerId);
+    if (this.match.rematchVotes.includes(session.playerId)) {
+      return;
     }
-    await this.persist();
+    this.match.rematchVotes.push(session.playerId);
 
     if (this.match.rematchVotes.length >= 2) {
       for (const p of this.players.values()) p.ready = true;
       await this.startMatch();
     } else {
+      await this.persist();
       this.broadcastRoomState();
     }
   }
@@ -950,12 +973,17 @@ export class GameRoom extends DurableObject<Env> {
     }
 
     if (candidates.length === 0) {
-      await this.ctx.storage.deleteAlarm();
+      if (await this.ctx.storage.getAlarm() != null) {
+        await this.ctx.storage.deleteAlarm();
+      }
       return;
     }
 
     candidates.sort((a, b) => a.at - b.at);
-    await this.ctx.storage.setAlarm(candidates[0].at);
+    const nextAt = candidates[0].at;
+    if (await this.ctx.storage.getAlarm() !== nextAt) {
+      await this.ctx.storage.setAlarm(nextAt);
+    }
   }
 
   /** Sockets abertos segundo o runtime; inclui os que nunca mandaram JOIN_ROOM. */
@@ -1095,6 +1123,7 @@ export class GameRoom extends DurableObject<Env> {
       pendingForfeit: this.pendingForfeit,
       nextRoundAt: this.nextRoundAt,
       claimed: this.claimed,
+      editWrites: this.editWrites,
     });
   }
 }
