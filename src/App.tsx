@@ -19,21 +19,6 @@ function prefetchMatchPanel() {
   void loadMatchPanel().catch(() => {});
 }
 
-function statusLabel(status: string) {
-  switch (status) {
-    case "connected":
-      return "Conectado";
-    case "connecting":
-      return "Conectando…";
-    case "reconnecting":
-      return "Reconectando…";
-    case "closed":
-      return "Desconectado";
-    default:
-      return "Na sala";
-  }
-}
-
 export default function App() {
   const [mode, setMode] = useState<Mode>("home");
   const [displayName, setDisplayName] = useState("");
@@ -226,15 +211,6 @@ export default function App() {
                     {room.code}
                   </p>
                 </div>
-                <span
-                  className={`rounded-full px-3 py-1 text-xs font-medium ${
-                    status === "connected"
-                      ? "bg-emerald-500/15 text-emerald-300"
-                      : "bg-amber-500/15 text-amber-200"
-                  }`}
-                >
-                  {statusLabel(status)}
-                </span>
               </div>
               <div className="mt-3 flex gap-2">
                 <button
@@ -267,11 +243,35 @@ export default function App() {
                 <Suspense
                   fallback={
                     <section
-                      className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4"
+                      className="flex flex-1 animate-pulse flex-col gap-4"
                       role="status"
                       aria-live="polite"
                     >
-                      <p className="text-sm text-slate-400">Carregando partida…</p>
+                      <span className="sr-only">Carregando partida…</span>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="h-4 w-24 rounded bg-slate-800" />
+                        <div className="h-4 w-32 rounded bg-slate-800" />
+                      </div>
+                      <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/80">
+                        <div className="flex flex-col items-center gap-2 p-4">
+                          <div className="h-36 w-36 rounded-xl bg-slate-950" />
+                          <div className="h-6 w-20 rounded bg-slate-800" />
+                        </div>
+                      </div>
+                      <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/80">
+                        <div className="flex flex-col items-center gap-2 p-4">
+                          <div className="h-36 w-36 rounded-xl bg-slate-950" />
+                          <div className="h-6 w-20 rounded bg-slate-800" />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        {[0, 1, 2, 3].map((i) => (
+                          <div
+                            key={i}
+                            className="min-h-12 rounded-xl border border-slate-700 bg-slate-900"
+                          />
+                        ))}
+                      </div>
                     </section>
                   }
                 >
@@ -308,7 +308,9 @@ export default function App() {
                             </span>
                           </>
                         ) : (
-                          <span className="text-slate-500">Slot vazio</span>
+                          <span className="text-slate-500">
+                            Aguardando oponente
+                          </span>
                         )}
                       </li>
                     );
