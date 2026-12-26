@@ -24,8 +24,19 @@ export function pokemonQueryKey(id: number) {
   return ["pokemon", id] as const;
 }
 
+const artworkUrl = (id: number) =>
+  `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`;
+
 export async function fetchPokemon(id: number): Promise<PokemonView> {
   const seed = GEN1_STATS[id];
+  if (seed) {
+    return {
+      id: seed.id,
+      name: seed.name,
+      sprite: artworkUrl(id),
+      stats: seed.stats,
+    };
+  }
   try {
     const res = await fetch(`https://pokeapi.co/api/v2/pokemon/${id}`);
     if (!res.ok) throw new Error(`PokéAPI ${res.status}`);
@@ -41,17 +52,10 @@ export async function fetchPokemon(id: number): Promise<PokemonView> {
       sprite:
         data.sprites.other?.["official-artwork"]?.front_default ||
         data.sprites.front_default ||
-        "",
+        artworkUrl(id),
       stats,
     };
   } catch {
-    // Fallback offline/seed: stats locais, sprite oficial por CDN estático
-    if (!seed) throw new Error(`Pokémon ${id} indisponível`);
-    return {
-      id: seed.id,
-      name: seed.name,
-      sprite: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`,
-      stats: seed.stats,
-    };
+    throw new Error(`Pokémon ${id} indisponível`);
   }
 }
