@@ -333,6 +333,44 @@ describe("persistent room provisioning", () => {
     expect(ok.status).toBe(200);
     expect(await ok.json()).toEqual({ code: CODE });
   });
+
+  it("creates a room without touching GameRoom", async () => {
+    const getByName = vi.fn();
+    const directoryFetch = vi.fn(async () => Response.json({ code: CODE, expiresAt: Date.now() + ROOM_TTL_MS }));
+    const env = {
+      GAME_ROOM: { getByName },
+      ROOM_DIRECTORY: { getByName: () => ({ fetch: directoryFetch }) },
+    } as unknown as Env;
+    const res = await worker.fetch(new Request("https://game.example/api/room", {
+      method: "POST",
+      headers: { "CF-Connecting-IP": "1.2.3.4" },
+    }), env);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ code: CODE });
+    expect(getByName).not.toHaveBeenCalled();
+    expect(directoryFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("forwards expiresAt on websocket connect so GameRoom can lazy-init", async () => {
+    const expiresAt = Date.now() + ROOM_TTL_MS;
+    const roomFetch = vi.fn(async (request: Request) => {
+      expect(new URL(request.url).searchParams.get("expiresAt")).toBe(String(expiresAt));
+      return new Response(null, { status: 200 });
+    });
+    const env = {
+      GAME_ROOM: { getByName: () => ({ fetch: roomFetch }) },
+      ROOM_DIRECTORY: {
+        getByName: () => ({
+          fetch: async () => Response.json({ code: CODE, expiresAt }),
+        }),
+      },
+    } as unknown as Env;
+    const res = await worker.fetch(new Request(`https://game.example/ws?room=${CODE}`, {
+      headers: { Upgrade: "websocket", "CF-Connecting-IP": "1.2.3.4" },
+    }), env);
+    expect(res.status).toBe(200);
+    expect(roomFetch).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("game room sessions", () => {
@@ -379,6 +417,22 @@ describe("game room sessions", () => {
     await Promise.resolve();
     const bad = await fresh.fetch(new Request("https://room/init", { method: "POST", body: JSON.stringify({ code: 1 }) }));
     expect(bad.status).toBe(400);
+  });
+
+  it("lazy-inits from room+expiresAt on the first websocket fetch", async () => {
+    stubUpgrade();
+    const ctx = context();
+    const room = new GameRoom(ctx, {} as Env);
+    await Promise.resolve();
+    const expiresAt = Date.now() + ROOM_TTL_MS;
+    const res = await room.fetch(new Request(`https://room/ws?room=${CODE}&expiresAt=${expiresAt}`, {
+      headers: { Upgrade: "websocket" },
+    }));
+    expect(res.status).toBe(200);
+    expect(ctx.storage.put).toHaveBeenCalled();
+    const state = await room.fetch(new Request("https://room/state"));
+    expect(state.status).toBe(200);
+    expect(await state.json()).toMatchObject({ code: CODE });
   });
 
   it("does not leave the room full after abnormal closes (1006)", async () => {
