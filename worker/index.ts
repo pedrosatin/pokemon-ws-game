@@ -38,9 +38,6 @@ export default {
       }));
       if (!response.ok) return response;
       const room = await response.json() as { code: string; expiresAt: number };
-      const stub = env.GAME_ROOM.getByName(room.code);
-      const initialized = await stub.fetch(new Request("https://room/init", { method: "POST", body: JSON.stringify(room) }));
-      if (!initialized.ok) return new Response("Room unavailable", { status: 503 });
       return json({ code: room.code });
     }
 
@@ -59,8 +56,11 @@ export default {
         method: "POST", body: JSON.stringify({ action: "connect", ip, code: roomId }),
       }));
       if (!response.ok) return response;
+      const meta = await response.json() as { code: string; expiresAt: number };
       const stub = env.GAME_ROOM.getByName(roomId);
-      return stub.fetch(request);
+      const forward = new URL(request.url);
+      forward.searchParams.set("expiresAt", String(meta.expiresAt));
+      return stub.fetch(new Request(forward, request));
     }
 
     return new Response(null, { status: 404 });

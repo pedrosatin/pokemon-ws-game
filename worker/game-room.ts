@@ -17,6 +17,7 @@ import {
   MAX_MESSAGE_LENGTH,
   parseClientMessage,
   makeEnvelope,
+  ROOM_CODE_PATTERN,
   STAT_KEYS,
   type ClientMessage,
   type PlayerPublic,
@@ -142,7 +143,8 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   async fetch(request: Request): Promise<Response> {
-    if (request.method === "POST" && new URL(request.url).pathname === "/init") {
+    const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === "/init") {
       if (this.expiresAt) return new Response(null, { status: 409 });
       const room = await request.json().catch(() => null) as { code?: unknown; expiresAt?: unknown } | null;
       if (typeof room?.code !== "string" || typeof room.expiresAt !== "number" || !Number.isFinite(room.expiresAt)) {
@@ -154,6 +156,9 @@ export class GameRoom extends DurableObject<Env> {
       await this.persist();
       await this.scheduleAlarm();
       return Response.json({ code: this.code });
+    }
+    if (!this.expiresAt) {
+      await this.ensureInitialized(url);
     }
     if (!this.expiresAt || this.expiresAt <= Date.now()) return new Response("Room expired", { status: 404 });
     const upgrade = request.headers.get("Upgrade");
@@ -1109,6 +1114,20 @@ export class GameRoom extends DurableObject<Env> {
 
   private error(code: string, message: string): ServerMessage {
     return makeEnvelope("ERROR", this.code || "unknown", { code, message });
+  }
+
+  private async ensureInitialized(url: URL) {
+    if (this.expiresAt) return;
+    const code = (url.searchParams.get("room") ?? "").trim().toUpperCase();
+    const expiresAt = Number(url.searchParams.get("expiresAt"));
+    if (!ROOM_CODE_PATTERN.test(code) || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+      return;
+    }
+    this.code = code;
+    this.expiresAt = expiresAt;
+    this.claimed = false;
+    await this.persist();
+    await this.scheduleAlarm();
   }
 
   private async persist() {
