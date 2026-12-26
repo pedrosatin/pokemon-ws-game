@@ -1,32 +1,41 @@
 # Super Trunfo de Stats
 
-Fan demo educacional: Super Trunfo 1v1 no browser/PWA, com WebSocket em Cloudflare Durable Objects e cache de dados estáticos via TanStack Query.
+Um Super Trunfo de Pokémon para dois jogadores, em tempo real, no navegador. Você cria uma sala, manda o link e disputa cinco rodadas comparando atributos.
 
-Sem afiliação à Nintendo, Game Freak, Creatures ou The Pokémon Company. Dados via [PokéAPI](https://pokeapi.co/).
+**[Jogar agora](https://pokemon-ws-game.satinp-dev.workers.dev)**, no celular ou no computador, sem cadastro.
 
-Criado por [@pedrosatin](https://github.com/pedrosatin).
+<img src="docs/img/partida.png" alt="Rodada em andamento, com a carta do jogador e os seis atributos para escolher" width="320">
 
-## Stack
+- **Partida rápida.** São 5 rodadas, com 15 segundos para escolher em cada uma.
+- **Sala por link.** A outra pessoa entra em outro aparelho ou em outra aba.
+- **Aguenta queda de conexão.** O servidor segura a vaga por 60 segundos antes de encerrar a partida.
+- **Instala no celular.** Funciona como aplicativo (PWA).
+- **Feito para estudar.** O [artigo que acompanha o projeto](docs/POST-pt-br.md) explica como o WebSocket e os Durable Objects da Cloudflare trabalham juntos ([in English](docs/POST-en.md)).
 
-- React 19 + Vite 8 + TypeScript + Tailwind 4
-- PWA (`vite-plugin-pwa`) instalável no celular
-- Cloudflare Workers (static assets) + Durable Object hibernável por sala
-- TanStack Query (`staleTime: Infinity`) + prefetch no `DEAL`
-- Seed gen 1 autoritativo em `shared/gen1-stats.ts`
+Projeto educacional de fã, sem afiliação à Nintendo, Game Freak, Creatures ou The Pokémon Company. Os dados vêm da [PokéAPI](https://pokeapi.co/).
 
-Roda no **Workers Free**. Detalhes de produto em [`context.md`](./context.md).
+<details>
+<summary>Como jogar, passo a passo</summary>
 
-**Demo:** https://pokemon-ws-game.satinp-dev.workers.dev  
-**Repo:** https://github.com/pedrosatin/pokemon-ws-game
+1. Crie uma sala e copie o link.
+2. Entre com outro dispositivo ou aba.
+3. Os dois marcam **Estou pronto**.
+4. Escolha stats por 5 rodadas. Timeout de 15s auto-escolhe o maior atributo.
+5. Se a conexão cair, o servidor espera 60s antes do forfeit.
 
-## Desenvolvimento
+</details>
+
+## Rodar no seu computador
 
 ```bash
+git clone https://github.com/pedrosatin/pokemon-ws-game.git
+cd pokemon-ws-game
 pnpm install
 pnpm dev
 ```
 
-Scripts:
+<details>
+<summary>Comandos de teste, build e publicação</summary>
 
 | Comando | Função |
 | --- | --- |
@@ -37,25 +46,30 @@ Scripts:
 | `pnpm cf-typegen` | regenera tipos do Wrangler |
 | `pnpm audit` | auditoria de deps de produção |
 
-## Como jogar
+#### Implantação
 
-1. Crie uma sala e copie o link.
-2. Entre com outro dispositivo ou aba.
-3. Os dois marcam **Estou pronto**.
-4. Escolha stats por 5 rodadas. Timeout de 15s auto-escolhe o maior atributo.
-5. Se a conexão cair, o servidor espera 60s antes do forfeit.
+O deploy (`pnpm run deploy`) aplica a migração `v2`, que cria a classe
+`RoomDirectory`. Salas criadas antes dela não entram no diretório e precisam ser
+recriadas. Depois que a `v2` estiver aplicada, um `wrangler rollback` para uma
+versão sem `RoomDirectory` tende a ser recusado; reverta com um novo deploy.
 
-## Documentação
+</details>
 
-- Produto: [`context.md`](./context.md)
-- Post (PT): [`docs/POST-pt-br.md`](./docs/POST-pt-br.md)
-- Post (EN): [`docs/POST-en.md`](./docs/POST-en.md)
+<details>
+<summary>Stack e decisões do produto</summary>
 
-## Contribuição
+- React 19 + Vite 8 + TypeScript + Tailwind 4
+- PWA (`vite-plugin-pwa`) instalável no celular
+- Cloudflare Workers (static assets) + Durable Object hibernável por sala
+- TanStack Query (`staleTime: Infinity`) + prefetch no `DEAL`
+- Seed gen 1 autoritativo em `shared/gen1-stats.ts`
 
-Encontrou um bug ou tem uma ideia? Abra uma issue em https://github.com/pedrosatin/pokemon-ws-game/issues.
+Roda no **Workers Free**. O raciocínio de produto está em [`context.md`](./context.md).
 
-## Limites de salas
+</details>
+
+<details>
+<summary>Limites de salas, conexões e mensagens</summary>
 
 Um Durable Object de diretório (`RoomDirectory`, binding `ROOM_DIRECTORY`)
 confirma que a sala existe antes de abrir o objeto do jogo. Em produção, o IP
@@ -100,13 +114,10 @@ Para o volume do jogo isso basta, mas é um ponto único de contenção. A cota
 global reduz a disponibilidade sob ataque distribuído e pode ser ajustada em
 `worker/room-directory.ts` conforme o uso observado.
 
-### Implantação
+</details>
 
-O deploy (`pnpm run deploy`) aplica a migração `v2`, que cria a classe
-`RoomDirectory`. Salas criadas antes dela não entram no diretório e precisam ser
-recriadas. Depois que a `v2` estiver aplicada, um `wrangler rollback` para uma
-versão sem `RoomDirectory` tende a ser recusado; reverta com um novo deploy.
+## Contribuição
 
-## Licença
+Encontrou um bug ou tem uma ideia? Abra uma issue em https://github.com/pedrosatin/pokemon-ws-game/issues.
 
-Distribuído sob a licença MIT. Veja o arquivo [LICENSE](./LICENSE).
+Criado por [@pedrosatin](https://github.com/pedrosatin). Licença MIT, veja [LICENSE](./LICENSE).
