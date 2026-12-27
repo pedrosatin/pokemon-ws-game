@@ -58,9 +58,10 @@ function useRoundSecondsLeft(deadlineMs: number, roundId: string | null) {
   }, [deadlineMs, roundId, now]);
 }
 
-function finishedTitle(room: Room, matchWinnerId: string | null) {
+function finishedTitle(room: Room, matchWinnerId: string | null | undefined) {
+  if (matchWinnerId === null) return "Empate";
   const winner = room.players.find((p) => p.playerId === matchWinnerId);
-  if (!winner) return "Empate";
+  if (!winner) return "Resultado indisponível";
   if (winner.playerId === room.youAre) return "Você venceu!";
   return `${winner.displayName} venceu`;
 }
@@ -78,7 +79,7 @@ function MatchFinishedPanel({
   onLeave,
 }: {
   room: Room;
-  matchWinnerId: string | null;
+  matchWinnerId: string | null | undefined;
   requestRematch: Props["requestRematch"];
   onLeave: () => void;
 }) {
