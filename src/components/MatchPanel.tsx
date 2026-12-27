@@ -148,7 +148,7 @@ function TurnCountdown({
   );
 }
 
-function RoundOutcomeBanner({
+export function RoundOutcomeBanner({
   result,
   youAre,
 }: {
@@ -161,11 +161,12 @@ function RoundOutcomeBanner({
         result ? "text-emerald-200" : "text-transparent"
       }`}
       aria-live="polite"
-      aria-hidden={result ? undefined : true}
     >
-      {result
-        ? `${formatStat(result.stat)} · ${roundOutcomeLabel(result, youAre)}`
-        : "—"}
+      {result ? (
+        `${formatStat(result.stat)} · ${roundOutcomeLabel(result, youAre)}`
+      ) : (
+        <span aria-hidden="true">—</span>
+      )}
     </p>
   );
 }
