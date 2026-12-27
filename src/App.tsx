@@ -258,12 +258,6 @@ export default function App() {
                           <div className="h-6 w-20 rounded bg-slate-800" />
                         </div>
                       </div>
-                      <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/80">
-                        <div className="flex flex-col items-center gap-2 p-4">
-                          <div className="h-36 w-36 rounded-xl bg-slate-950" />
-                          <div className="h-6 w-20 rounded bg-slate-800" />
-                        </div>
-                      </div>
                       <div className="grid grid-cols-2 gap-2">
                         {[0, 1, 2, 3].map((i) => (
                           <div
@@ -271,6 +265,13 @@ export default function App() {
                             className="min-h-12 rounded-xl border border-slate-700 bg-slate-900"
                           />
                         ))}
+                      </div>
+                      <div className="min-h-10" />
+                      <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/80">
+                        <div className="flex flex-col items-center gap-2 p-4">
+                          <div className="h-36 w-36 rounded-xl bg-slate-950" />
+                          <div className="h-6 w-20 rounded bg-slate-800" />
+                        </div>
                       </div>
                     </section>
                   }

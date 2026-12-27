@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import type { StatKey } from "../../shared/protocol";
 import { usePokemon, usePrefetchDeck } from "../hooks/usePokemon";
 import type { useGameSocket } from "../hooks/useGameSocket";
-import type { PokemonView } from "../lib/pokemon";
 import { STAT_LABELS } from "../lib/stat-labels";
 import { PokemonCard } from "./PokemonCard";
 import { StatButtons } from "./StatButtons";
@@ -149,64 +148,26 @@ function TurnCountdown({
   );
 }
 
-function RoundResultReveal({
+export function RoundOutcomeBanner({
   result,
   youAre,
-  myPokemon,
-  myResult,
-  revealedOpp,
-  oppResult,
-}: {
-  result: RoundResult;
-  youAre: string | null;
-  myPokemon: PokemonView | undefined;
-  myResult: SideResult | null;
-  revealedOpp: PokemonView | undefined;
-  oppResult: SideResult | null;
-}) {
-  return (
-    <div className="rounded-2xl border border-emerald-900/50 bg-emerald-950/30 p-3 text-sm">
-      <p className="font-medium text-emerald-200">
-        {formatStat(result.stat)} · {roundOutcomeLabel(result, youAre)}
-      </p>
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        <PokemonCard pokemon={myPokemon} label={`Você (${myResult?.value})`} />
-        <PokemonCard
-          pokemon={revealedOpp}
-          label={`Oponente (${oppResult?.value})`}
-        />
-      </div>
-    </div>
-  );
-}
-
-function OpponentSlot({
-  result,
-  youAre,
-  myPokemon,
-  myResult,
-  revealedOpp,
-  oppResult,
 }: {
   result: RoundResult | null;
   youAre: string | null;
-  myPokemon: PokemonView | undefined;
-  myResult: SideResult | null;
-  revealedOpp: PokemonView | undefined;
-  oppResult: SideResult | null;
 }) {
-  if (!result) {
-    return <PokemonCard hidden label="Carta do oponente" />;
-  }
   return (
-    <RoundResultReveal
-      result={result}
-      youAre={youAre}
-      myPokemon={myPokemon}
-      myResult={myResult}
-      revealedOpp={revealedOpp}
-      oppResult={oppResult}
-    />
+    <p
+      className={`min-h-10 text-center text-sm font-medium ${
+        result ? "text-emerald-200" : "text-transparent"
+      }`}
+      aria-live="polite"
+    >
+      {result ? (
+        `${formatStat(result.stat)} · ${roundOutcomeLabel(result, youAre)}`
+      ) : (
+        <span aria-hidden="true">—</span>
+      )}
+    </p>
   );
 }
 
@@ -242,32 +203,34 @@ export function MatchPanel({
     );
   }
 
+  const myLabel =
+    result && myResult != null ? `Sua carta (${myResult.value})` : "Sua carta";
+  const oppLabel =
+    result && oppResult != null
+      ? `Oponente (${oppResult.value})`
+      : "Carta do oponente";
+
   return (
     <section className="flex flex-1 flex-col gap-4">
       <RoundHeader match={match} room={room} />
       <TurnCountdown secondsLeft={secondsLeft} isMyTurn={isMyTurn} />
 
-      <PokemonCard
-        pokemon={myPokemon}
-        loading={isLoading}
-        label="Sua carta"
-      />
-
-      <OpponentSlot
-        result={result}
-        youAre={room.youAre}
-        myPokemon={myPokemon}
-        myResult={myResult}
-        revealedOpp={revealedOpp}
-        oppResult={oppResult}
-      />
+      <PokemonCard pokemon={myPokemon} loading={isLoading} label={myLabel} />
 
       <StatButtons
         stats={myPokemon?.stats}
-        disabled={!isMyTurn}
+        disabled={!isMyTurn || Boolean(result)}
         onSelect={(stat) => {
           if (match.roundId) selectStat(match.roundId, stat);
         }}
+      />
+
+      <RoundOutcomeBanner result={result} youAre={room.youAre} />
+
+      <PokemonCard
+        pokemon={result ? revealedOpp : undefined}
+        hidden={!result}
+        label={oppLabel}
       />
     </section>
   );
