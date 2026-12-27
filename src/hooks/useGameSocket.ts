@@ -42,7 +42,7 @@ type MatchView = {
   turnPlayerId: string | null;
   deadlineMs: number;
   lastResult: Extract<ServerMessage, { type: "ROUND_RESULT" }>["payload"] | null;
-  matchWinnerId: string | null;
+  matchWinnerId: string | null | undefined;
 };
 
 const initialRoom: RoomView = {
@@ -63,7 +63,7 @@ const initialMatch: MatchView = {
   turnPlayerId: null,
   deadlineMs: 0,
   lastResult: null,
-  matchWinnerId: null,
+  matchWinnerId: undefined,
 };
 
 /** Tentativas de reconexão depois de uma queda, com espera de 1, 2, 4, 8… s (máx. 60 s). */
@@ -125,7 +125,7 @@ export function useGameSocket() {
           deck: msg.payload.yourDeck,
           roundCount: msg.payload.roundCount,
           lastResult: null,
-          matchWinnerId: null,
+          matchWinnerId: undefined,
         }));
         break;
       case "ROUND_START":

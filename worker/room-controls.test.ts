@@ -17,6 +17,7 @@ import {
   MAX_PENDING_SESSIONS,
   MAX_SESSIONS_PER_ROOM,
 } from "./game-room";
+import * as game from "../shared/game";
 import worker from "./index";
 import { CLOSE_JOIN_REFUSED, CLOSE_REPLACED, makeEnvelope, ROOM_CODE_PATTERN } from "../shared/protocol";
 import { RECONNECT_GRACE_MS } from "../shared/constants";
@@ -917,27 +918,73 @@ describe("ticket 01: room reset after finished match with disconnected players",
     expect((await roomState(room)).phase).toBe("playing");
   });
 
-  it("keeps rematch working for connected players at match end", async () => {
+  it.each(["score", "draw", "forfeit", "legacy"])("syncs a finished match: %s", async (scenario) => {
     vi.useFakeTimers();
     const server = stubUpgrade();
     const { env } = claimingEnv();
-    const { room } = await openRoom(env);
-
+    const { room, ctx } = await openRoom(env);
+    const bruno = crypto.randomUUID();
     await upgrade(room);
-    const a1 = server.at(-1)!;
-    await message(room, a1, join(crypto.randomUUID(), "Ana"));
+    const a = server.at(-1)!;
+    await message(room, a, join(crypto.randomUUID(), "Ana"));
     await upgrade(room);
-    const b1 = server.at(-1)!;
-    await message(room, b1, join(crypto.randomUUID(), "Bruno"));
-    await message(room, a1, ready());
-    await message(room, b1, ready());
+    let b = server.at(-1)!;
+    await message(room, b, join(bruno, "Bruno"));
+    await message(room, a, ready());
+    await message(room, b, ready());
+    const aId = (sessions(room).get(a) as { playerId: string }).playerId;
+    const bId = (sessions(room).get(b) as { playerId: string }).playerId;
+    const draw = scenario === "draw";
+    if (scenario === "forfeit") {
+      await room.webSocketClose(b as unknown as WebSocket, 1006, "");
+      vi.advanceTimersByTime(RECONNECT_GRACE_MS);
+      await room.alarm();
+      await upgrade(room);
+      b = server.at(-1)!;
+      await message(room, b, join(bruno, "Bruno"));
+    } else {
+      vi.spyOn(game, "compareRound").mockReturnValue({
+        p1Val: draw ? 1 : 2, p2Val: 1, winner: draw ? null : "p1",
+      });
+      await playFullMatch(room, a, b);
+    }
 
-    await playFullMatch(room, a1, b1);
-    expect((await roomState(room)).phase).toBe("finished");
+    const sync = JSON.stringify(makeEnvelope("REQUEST_SYNC", CODE, { lastSeq: 0 }));
+    if (scenario === "legacy") {
+      const stored = await ctx.storage.get<{ match: { winnerPlayerId?: string | null } }>("room");
+      delete stored!.match.winnerPlayerId;
+      await ctx.storage.put("room", stored);
+      const restored = new GameRoom(ctx, env);
+      await Promise.resolve();
+      await Promise.resolve();
+      b.send.mockClear();
+      await message(restored, b, sync);
+      expect(sentTypes(b)).toEqual(["ROOM_STATE", "DEAL"]);
+      return;
+    }
 
-    await message(room, a1, rematch());
-    await message(room, b1, rematch());
+    const expected = {
+      winnerPlayerId: draw ? null : aId,
+      scores: { [aId]: scenario === "score" ? 5 : 0, [bId]: 0 },
+    };
+    if (scenario === "forfeit") {
+      expect(sentTypes(b).slice(-2)).toEqual(["DEAL", "MATCH_COMPLETED"]);
+      expect(JSON.parse(b.send.mock.calls.at(-1)![0]).payload).toEqual(expected);
+    }
+    expect(await ctx.storage.get("room")).toMatchObject({ match: { winnerPlayerId: expected.winnerPlayerId } });
+    for (const ws of [a, b]) {
+      ws.send.mockClear();
+      await message(room, ws, sync);
+      expect(sentTypes(ws)).toEqual(["ROOM_STATE", "DEAL", "MATCH_COMPLETED"]);
+      expect(JSON.parse(ws.send.mock.calls.at(-1)![0]).payload).toEqual(expected);
+    }
+
+    await message(room, a, rematch());
+    await message(room, b, rematch());
     expect((await roomState(room)).phase).toBe("playing");
+    a.send.mockClear();
+    await message(room, a, sync);
+    expect(sentTypes(a)).toEqual(["ROOM_STATE", "DEAL", "ROUND_START"]);
   });
 });
 

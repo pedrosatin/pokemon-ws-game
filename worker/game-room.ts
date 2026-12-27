@@ -50,6 +50,7 @@ type MatchState = {
   turnPlayerId: string | null;
   deadlineMs: number;
   rematchVotes: string[];
+  winnerPlayerId?: string | null;
 };
 
 type PendingForfeit = {
@@ -701,6 +702,7 @@ export class GameRoom extends DurableObject<Env> {
     this.nextRoundAt = null;
     this.phase = "finished";
     if (this.match) {
+      this.match.winnerPlayerId = winner;
       this.match.roundId = null;
       this.match.turnPlayerId = null;
     }
@@ -901,6 +903,7 @@ export class GameRoom extends DurableObject<Env> {
     let winnerPlayerId: string | null = null;
     if (s1 > s2) winnerPlayerId = p1;
     else if (s2 > s1) winnerPlayerId = p2;
+    this.match.winnerPlayerId = winnerPlayerId;
 
     track("match_completed", {
       roomId: this.code,
@@ -932,6 +935,18 @@ export class GameRoom extends DurableObject<Env> {
 
     if (this.phase === "playing" || this.phase === "finished") {
       this.sendDeal(ws, session.playerId);
+    }
+
+    if (this.phase === "finished" && this.match.winnerPlayerId !== undefined) {
+      this.send(
+        ws,
+        makeEnvelope(
+          "MATCH_COMPLETED",
+          this.code,
+          { winnerPlayerId: this.match.winnerPlayerId, scores: { ...this.scores } },
+          this.nextSeq(),
+        ),
+      );
     }
 
     if (this.phase === "playing" && this.match.roundId && this.match.turnPlayerId) {
