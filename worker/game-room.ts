@@ -128,6 +128,10 @@ export class GameRoom extends DurableObject<Env> {
         // Salas gravadas antes da validade curta já nasceram com 2 h.
         this.claimed = stored.claimed ?? true;
         this.editWrites = stored.editWrites ?? 0;
+        // At the cap a later READY withdrawal may exist only in memory.
+        if (this.phase === "lobby" && this.editWrites >= MAX_ROOM_EDIT_WRITES) {
+          for (const player of this.players.values()) player.ready = false;
+        }
         await this.scheduleAlarm();
       }
     });
