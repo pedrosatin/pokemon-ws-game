@@ -1107,6 +1107,35 @@ describe("ticket 03: per-room write budget and no-op persistence avoidance", () 
     expect((await roomState(room)).phase).toBe("playing");
   });
 
+  it("does not restore a withdrawn READY after the edit cap", async () => {
+    vi.useFakeTimers();
+    const server = stubUpgrade();
+    const { env } = claimingEnv();
+    const { ctx, room } = await openRoom(env);
+    const ana = crypto.randomUUID();
+    await upgrade(room);
+    const a = server.at(-1)!;
+    await message(room, a, join(ana, "Ana"));
+    await upgrade(room);
+    const b = server.at(-1)!;
+    await message(room, b, join(crypto.randomUUID(), "Bruno"));
+
+    ctx.storage.put.mockClear();
+    for (let i = 0; i < 19; i++) await message(room, a, join(ana, `Ana${i}`));
+    vi.advanceTimersByTime(10_001);
+    await message(room, a, ready(true));
+    await message(room, a, ready(false));
+    expect(ctx.storage.put).toHaveBeenCalledTimes(20);
+
+    const restored = new GameRoom(ctx, env);
+    await Promise.resolve();
+    await Promise.resolve();
+    await message(restored, b, ready(true));
+    expect((await roomState(restored)).phase).toBe("lobby");
+    await message(restored, a, ready(true));
+    expect((await roomState(restored)).phase).toBe("playing");
+  });
+
   it("keeps state coherent and allows starting a match when recreated from storage after the cap", async () => {
     vi.useFakeTimers();
     const server = stubUpgrade();
