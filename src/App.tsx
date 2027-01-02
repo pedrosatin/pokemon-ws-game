@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ChunkLoadBoundary } from "./components/ChunkLoadBoundary";
 import { ConnectionBanner } from "./components/ConnectionBanner";
 import { InstallHint } from "./components/InstallHint";
+import { MatchPanelSkeleton } from "./components/MatchPanelSkeleton";
 import { OfflineBanner } from "./components/OfflineBanner";
 import { useGameSocket } from "./hooks/useGameSocket";
 
@@ -240,42 +241,7 @@ export default function App() {
 
             {inMatch ? (
               <ChunkLoadBoundary>
-                <Suspense
-                  fallback={
-                    <section
-                      className="flex flex-1 animate-pulse flex-col gap-4"
-                      role="status"
-                      aria-live="polite"
-                    >
-                      <span className="sr-only">Carregando partida…</span>
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="h-4 w-24 rounded bg-slate-800" />
-                        <div className="h-4 w-32 rounded bg-slate-800" />
-                      </div>
-                      <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/80">
-                        <div className="flex flex-col items-center gap-2 p-4">
-                          <div className="h-36 w-36 rounded-xl bg-slate-950" />
-                          <div className="h-6 w-20 rounded bg-slate-800" />
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        {[0, 1, 2, 3].map((i) => (
-                          <div
-                            key={i}
-                            className="min-h-12 rounded-xl border border-slate-700 bg-slate-900"
-                          />
-                        ))}
-                      </div>
-                      <div className="min-h-10" />
-                      <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/80">
-                        <div className="flex flex-col items-center gap-2 p-4">
-                          <div className="h-36 w-36 rounded-xl bg-slate-950" />
-                          <div className="h-6 w-20 rounded bg-slate-800" />
-                        </div>
-                      </div>
-                    </section>
-                  }
-                >
+                <Suspense fallback={<MatchPanelSkeleton />}>
                   <MatchPanel
                     room={room}
                     match={match}
