@@ -241,7 +241,14 @@ export default function App() {
 
             {inMatch ? (
               <ChunkLoadBoundary>
-                <Suspense fallback={<MatchPanelSkeleton />}>
+                <Suspense
+                  fallback={
+                    <MatchPanelSkeleton
+                      phase={room.phase === "finished" ? "finished" : "playing"}
+                      showCountdown={Boolean(match.roundId && match.deadlineMs)}
+                    />
+                  }
+                >
                   <MatchPanel
                     room={room}
                     match={match}
